@@ -1,0 +1,1656 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareFlow — Hospital Patient Queue Management</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              teal: '#0d9488',
+              cyan: '#06b6d4',
+              blue: '#2563eb',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js CDN for Staff Analytics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Custom Glassmorphism & Animation Styles -->
+  <style>
+    :root {
+      --bg-gradient: radial-gradient(circle at 10% 20%, rgba(13, 148, 136, 0.12) 0%, transparent 40%),
+                     radial-gradient(circle at 90% 10%, rgba(6, 182, 212, 0.12) 0%, transparent 40%),
+                     radial-gradient(circle at 50% 90%, rgba(37, 99, 235, 0.10) 0%, transparent 45%),
+                     #f1f5f9;
+      --glass-bg: rgba(255, 255, 255, 0.72);
+      --glass-bg-strong: rgba(255, 255, 255, 0.88);
+      --glass-border: rgba(255, 255, 255, 0.75);
+      --glass-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.12);
+    }
+
+    html.dark {
+      --bg-gradient: radial-gradient(circle at 10% 20%, rgba(13, 148, 136, 0.18) 0%, transparent 42%),
+                     radial-gradient(circle at 90% 10%, rgba(6, 182, 212, 0.14) 0%, transparent 40%),
+                     radial-gradient(circle at 50% 90%, rgba(37, 99, 235, 0.16) 0%, transparent 45%),
+                     #020617;
+      --glass-bg: rgba(15, 23, 42, 0.68);
+      --glass-bg-strong: rgba(15, 23, 42, 0.88);
+      --glass-border: rgba(148, 163, 184, 0.16);
+      --glass-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+    }
+
+    body {
+      background: var(--bg-gradient);
+      background-attachment: fixed;
+      min-height: 100vh;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+      transition: color 0.2s ease, background-color 0.25s ease;
+    }
+
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+    }
+
+    .glass-strong {
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+    }
+
+    .pulse-dot {
+      animation: pulseRing 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    @keyframes pulseRing {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.18); }
+    }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animate-in {
+      animation: fadeSlideIn 0.25s ease-out forwards;
+    }
+
+    /* Smooth scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
+
+    /* Print styling for patient ticket */
+    @media print {
+      body * { visibility: hidden; }
+      #ticket-print-area, #ticket-print-area * { visibility: visible; }
+      #ticket-print-area {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #fff !important;
+        color: #0f172a !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="text-slate-800 dark:text-slate-100 antialiased selection:bg-teal-500/30">
+
+  <!-- ==================== TOAST NOTIFICATION CONTAINER ==================== -->
+  <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-2 sm:px-0"></div>
+
+  <!-- ==================== TOP NAVIGATION BAR ==================== -->
+  <header id="main-navbar" class="sticky top-0 z-40 glass-strong border-b border-slate-200/60 dark:border-slate-700/50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16 gap-3">
+
+        <!-- Brand -->
+        <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="switchView('public')">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 via-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-teal-500/25 shrink-0">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+          </div>
+          <div class="truncate">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-lg tracking-tight text-slate-900 dark:text-white">CareFlow</span>
+              <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 pulse-dot"></span>
+                <span id="live-status-text">Live Queue</span>
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-none truncate">Hospital Patient Queue Management</p>
+          </div>
+        </div>
+
+        <!-- Center Navigation Tabs -->
+        <nav class="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-slate-200/60 dark:bg-slate-800/70">
+          <button id="tab-public" onclick="switchView('public')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-sm">
+            Live Queue Board
+          </button>
+          <button id="tab-staff" onclick="switchView('staff')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+            </svg>
+            Staff Dashboard
+          </button>
+          <button onclick="toggleLobbyMode(true)" class="px-3.5 py-1.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 transition-all" title="Full-Screen TV Display">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+            </svg>
+            <span class="hidden lg:inline">Lobby Mode</span>
+          </button>
+        </nav>
+
+        <!-- Right Controls -->
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Audio Chime Toggle -->
+          <button id="audio-toggle-btn" onclick="toggleAudio()" title="Toggle Call Chime" class="p-2 rounded-xl glass hover:bg-white/90 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
+            <svg id="audio-icon-on" class="w-5 h-5 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z"/>
+            </svg>
+            <svg id="audio-icon-off" class="w-5 h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+            </svg>
+          </button>
+
+          <!-- Dark / Light Mode Toggle -->
+          <button id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Dark/Light Mode" class="p-2 rounded-xl glass hover:bg-white/90 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
+            <svg id="theme-icon-sun" class="w-5 h-5 hidden text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+            </svg>
+            <svg id="theme-icon-moon" class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+            </svg>
+          </button>
+
+          <!-- Signed Out State -->
+          <button id="nav-login-btn" onclick="openAuthModal('signin')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white shadow-md shadow-teal-500/20 transition-all active:scale-95">
+            Staff Login
+          </button>
+
+          <!-- Signed In State -->
+          <div id="nav-user-menu" class="hidden items-center gap-2.5 pl-2">
+            <div class="hidden sm:flex flex-col items-end leading-tight">
+              <span id="nav-staff-name" class="text-sm font-bold text-slate-800 dark:text-white">Staff Member</span>
+              <span id="nav-staff-role" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">Role</span>
+            </div>
+            <div id="nav-staff-avatar" class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white font-bold text-sm flex items-center justify-center shadow-sm">
+              ST
+            </div>
+            <button onclick="handleSignOut()" class="p-2 rounded-xl glass hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 transition-colors" title="Sign Out">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Nav Row -->
+      <div class="flex md:hidden items-center gap-1.5 pb-3 pt-1">
+        <button id="mob-tab-public" onclick="switchView('public')" class="flex-1 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-sm">
+          Live Queue
+        </button>
+        <button id="mob-tab-staff" onclick="switchView('staff')" class="flex-1 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 glass">
+          Staff Dashboard
+        </button>
+        <button onclick="toggleLobbyMode(true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 glass">
+          TV Mode
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT AREA ==================== -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- ==================== 1. PUBLIC LIVE QUEUE BOARD ==================== -->
+    <section id="view-public" class="space-y-6 animate-in">
+
+      <!-- Demo Preview Banner (if enabled) -->
+      <div id="demo-banner" class="hidden glass rounded-2xl p-3.5 border-l-4 border-amber-500 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 text-sm">
+          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">DEMO PREVIEW</span>
+          <span class="text-slate-700 dark:text-slate-300">Viewing sample layout only. No changes are written to Firestore.</span>
+        </div>
+        <button onclick="toggleDemoPreview(false)" class="px-3 py-1 rounded-xl text-xs font-semibold bg-slate-800 dark:bg-white text-white dark:text-slate-900">
+          Exit Demo Preview
+        </button>
+      </div>
+
+      <!-- Hero Real-Time Statistics Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <!-- Total Patients -->
+        <div class="glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Today</span>
+            <span class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </span>
+          </div>
+          <div class="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white" id="stat-total">0</div>
+        </div>
+
+        <!-- Waiting Patients (Emphasized) -->
+        <div class="glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between ring-2 ring-amber-500/40 bg-gradient-to-br from-amber-500/10 to-transparent">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Waiting</span>
+            <span class="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </span>
+          </div>
+          <div class="mt-3 text-4xl font-extrabold text-amber-600 dark:text-amber-400" id="stat-waiting">0</div>
+        </div>
+
+        <!-- Now Serving -->
+        <div class="glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Now Serving</span>
+            <span class="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+            </span>
+          </div>
+          <div class="mt-3 text-3xl font-extrabold text-teal-600 dark:text-teal-400" id="stat-serving">0</div>
+        </div>
+
+        <!-- Completed Today -->
+        <div class="glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Completed</span>
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </span>
+          </div>
+          <div class="mt-3 text-3xl font-extrabold text-emerald-600 dark:text-emerald-400" id="stat-completed">0</div>
+        </div>
+
+        <!-- Estimated Wait Time -->
+        <div class="glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between col-span-2 lg:col-span-1">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Est. Wait</span>
+            <span class="w-8 h-8 rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            </span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-1">
+            <span class="text-3xl font-extrabold text-cyan-600 dark:text-cyan-400" id="stat-est-wait">0</span>
+            <span class="text-sm font-semibold text-slate-500 dark:text-slate-400">min</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- NOW SERVING SPOTLIGHT BANNER -->
+      <div class="glass rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-teal-600/10 via-cyan-500/10 to-blue-600/10 border border-teal-500/25">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+          <div class="flex items-center gap-2.5">
+            <span class="inline-flex h-3 w-3 rounded-full bg-emerald-500 pulse-dot"></span>
+            <h2 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Now Serving Spotlight</h2>
+          </div>
+          <button onclick="openSelfCheckInModal()" class="px-5 py-2.5 rounded-2xl text-sm font-bold bg-gradient-to-r from-teal-600 via-cyan-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white shadow-lg shadow-teal-500/25 transition-all active:scale-95 flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            Get Queue Token (Self Check-In)
+          </button>
+        </div>
+
+        <div id="now-serving-spotlight" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Dynamically populated -->
+        </div>
+      </div>
+
+      <!-- Department Filter Pills -->
+      <div class="flex flex-wrap items-center gap-2" id="public-dept-filters">
+        <!-- Dynamically populated -->
+      </div>
+
+      <!-- Live Queue Cards List -->
+      <div class="glass rounded-3xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200/70 dark:border-slate-700/50 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Live Patient Queue</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Sorted by priority (Emergency → Priority/Senior → Normal) then check-in time. Patient privacy is masked.</p>
+          </div>
+          <button onclick="toggleDemoPreview(true)" id="btn-empty-demo-top" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition-colors">
+            Preview Demo Queue
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/50">
+                <th class="px-5 py-3">Token</th>
+                <th class="px-5 py-3">Patient</th>
+                <th class="px-5 py-3">Department</th>
+                <th class="px-5 py-3">Priority</th>
+                <th class="px-5 py-3">Status</th>
+                <th class="px-5 py-3">Check-In</th>
+                <th class="px-5 py-3 text-right">Est. Wait</th>
+              </tr>
+            </thead>
+            <tbody id="public-queue-body" class="divide-y divide-slate-200/60 dark:divide-slate-700/40 text-sm">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Empty State -->
+        <div id="public-empty-state" class="hidden py-14 px-6 text-center space-y-4">
+          <div class="w-16 h-16 mx-auto rounded-2xl bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          </div>
+          <div>
+            <h4 class="text-lg font-bold text-slate-800 dark:text-white">Queue is currently empty</h4>
+            <p class="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1">
+              No patients are checked in yet. Walk-in patients can generate a token above, or hospital staff can sign in to load patients and manage the queue.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button onclick="openAuthModal('signin')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 hover:bg-teal-500 text-white transition-colors">
+              Staff Sign In
+            </button>
+            <button onclick="toggleDemoPreview(true)" class="px-4 py-2 rounded-xl text-sm font-semibold glass hover:bg-white/90 dark:hover:bg-slate-800 transition-colors">
+              Preview Demo Queue
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. PROTECTED STAFF DASHBOARD ==================== -->
+    <section id="view-staff" class="hidden space-y-6 animate-in">
+
+      <!-- Active Staff Profile Banner -->
+      <div class="glass rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4 border-l-4 border-teal-500">
+        <div class="flex items-center gap-4">
+          <div id="staff-banner-avatar" class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-blue-600 text-white font-extrabold text-lg flex items-center justify-center shadow-lg">
+            ST
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 id="staff-banner-name" class="text-lg font-extrabold text-slate-900 dark:text-white">Hospital Staff</h2>
+              <span id="staff-banner-role" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/25">Role</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Staff ID: <span id="staff-banner-id" class="font-semibold text-slate-700 dark:text-slate-200">--</span> &bull;
+              Department: <span id="staff-banner-dept" class="font-semibold text-slate-700 dark:text-slate-200">--</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Quick Stats Summary -->
+        <div class="flex items-center gap-4 text-center">
+          <div>
+            <div id="staff-stat-waiting" class="text-2xl font-extrabold text-amber-600 dark:text-amber-400">0</div>
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Waiting</div>
+          </div>
+          <div class="h-8 w-px bg-slate-300/60 dark:bg-slate-700"></div>
+          <div>
+            <div id="staff-stat-serving" class="text-2xl font-extrabold text-teal-600 dark:text-teal-400">0</div>
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Serving</div>
+          </div>
+          <div class="h-8 w-px bg-slate-300/60 dark:bg-slate-700"></div>
+          <div>
+            <div id="staff-stat-completed" class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">0</div>
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Completed</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Action Bar -->
+      <div class="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <button onclick="callNextPatient()" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white shadow-lg shadow-teal-500/25 transition-all active:scale-95 flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+          Call Next Patient
+        </button>
+
+        <button onclick="openAddPatientModal()" class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/20 transition-all active:scale-95 flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Add Walk-In Patient
+        </button>
+
+        <button onclick="loadSamplePatients()" class="px-4 py-2.5 rounded-xl text-sm font-semibold glass hover:bg-white/90 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-violet-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          Load Sample Patients
+        </button>
+
+        <button onclick="exportCSV()" class="px-4 py-2.5 rounded-xl text-sm font-semibold glass hover:bg-white/90 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Export CSV
+        </button>
+
+        <button onclick="confirmClearCompleted()" class="ml-auto px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-all flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          Clear Completed
+        </button>
+      </div>
+
+      <!-- Queue Management Table -->
+      <div class="glass rounded-3xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="relative flex-1 max-w-md">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            <input id="staff-search" type="text" oninput="renderStaffTable()" placeholder="Search token, patient name, or phone..." class="w-full pl-10 pr-4 py-2 rounded-xl text-sm bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="staff-filter-status" onchange="renderStaffTable()" class="px-3 py-2 rounded-xl text-sm bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option value="all">All Statuses</option>
+              <option value="waiting">Waiting</option>
+              <option value="serving">In Consultation</option>
+              <option value="completed">Completed</option>
+              <option value="noshow">No Show</option>
+            </select>
+
+            <select id="staff-filter-dept" onchange="renderStaffTable()" class="px-3 py-2 rounded-xl text-sm bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option value="all">All Departments</option>
+              <option value="General Medicine">General Medicine (GM)</option>
+              <option value="Cardiology">Cardiology (CD)</option>
+              <option value="Pediatrics">Pediatrics (PD)</option>
+              <option value="Orthopedics">Orthopedics (OR)</option>
+              <option value="Emergency">Emergency (EM)</option>
+              <option value="ENT">ENT (EN)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/50">
+                <th class="px-4 py-3">Token</th>
+                <th class="px-4 py-3">Patient Details</th>
+                <th class="px-4 py-3">Department / Room</th>
+                <th class="px-4 py-3">Priority</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Notes / Symptoms</th>
+                <th class="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="staff-queue-body" class="divide-y divide-slate-200/60 dark:divide-slate-700/40 text-sm">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+        <div id="staff-empty-state" class="hidden py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          No matching patients found. Add a walk-in patient or load sample patients above.
+        </div>
+      </div>
+
+      <!-- Live Analytics Section -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="glass rounded-3xl p-5">
+          <h3 class="text-sm font-bold text-slate-800 dark:text-white mb-4">Patients by Department</h3>
+          <div class="h-64 relative">
+            <canvas id="deptChart"></canvas>
+          </div>
+        </div>
+        <div class="glass rounded-3xl p-5">
+          <h3 class="text-sm font-bold text-slate-800 dark:text-white mb-4">Queue Status Breakdown</h3>
+          <div class="h-64 relative flex items-center justify-center">
+            <canvas id="statusChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 3. FULL-SCREEN LOBBY DISPLAY MODE ==================== -->
+  <div id="lobby-overlay" class="hidden fixed inset-0 z-50 bg-slate-950 text-white p-6 sm:p-10 flex flex-col justify-between overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-5">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center">
+          <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+        </div>
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">CareFlow Hospital Queue</h1>
+          <p class="text-sm text-teal-400 font-semibold flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span> LIVE LOBBY DISPLAY
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-6">
+        <div class="text-right">
+          <div id="lobby-clock" class="text-3xl sm:text-4xl font-extrabold font-mono text-white">00:00:00</div>
+          <div id="lobby-date" class="text-xs sm:text-sm text-slate-400">--</div>
+        </div>
+        <button onclick="toggleLobbyMode(false)" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition-colors">
+          Exit Lobby Mode
+        </button>
+      </div>
+    </div>
+
+    <!-- Main TV Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 my-8 flex-1 items-start">
+      <div class="lg:col-span-2 space-y-5">
+        <div class="text-sm font-bold uppercase tracking-widest text-teal-400">Now Serving</div>
+        <div id="lobby-serving-cards" class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 space-y-5">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-bold uppercase tracking-widest text-amber-400">Next Upcoming</span>
+          <span class="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">
+            Total Waiting: <span id="lobby-total-waiting">0</span>
+          </span>
+        </div>
+        <div id="lobby-upcoming-list" class="space-y-3">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t border-slate-800 pt-4 text-center text-xs text-slate-500">
+      Please proceed to the assigned consultation room when your token is called. Emergency cases are prioritized immediately.
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: STAFF AUTH (SIGN IN / REGISTER) ==================== -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-strong rounded-3xl w-full max-w-md p-6 sm:p-7 relative animate-in max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal('auth-modal')" class="absolute top-4 right-4 p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <div class="text-center mb-5">
+        <h3 class="text-xl font-extrabold text-slate-900 dark:text-white">Hospital Staff Portal</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">New staff members can register an account immediately from the Register tab.</p>
+      </div>
+
+      <!-- Auth Tabs -->
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/70 dark:bg-slate-800 mb-5">
+        <button id="auth-tab-signin" onclick="switchAuthTab('signin')" class="py-2 rounded-xl text-sm font-bold bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-sm">
+          Staff Sign In
+        </button>
+        <button id="auth-tab-register" onclick="switchAuthTab('register')" class="py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-400">
+          Register Staff
+        </button>
+      </div>
+
+      <div id="auth-error" class="hidden mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium"></div>
+
+      <!-- Sign In Form -->
+      <form id="form-signin" onsubmit="handleSignIn(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Work Email</label>
+          <input id="signin-email" type="email" required placeholder="doctor@careflow.org" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Password</label>
+          <div class="relative">
+            <input id="signin-password" type="password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500 pr-10">
+            <button type="button" onclick="togglePasswordVisibility('signin-password')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+            </button>
+          </div>
+        </div>
+        <button id="btn-signin-submit" type="submit" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white shadow-lg transition-all flex items-center justify-center gap-2">
+          <span>Sign In to Dashboard</span>
+        </button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="form-register" onsubmit="handleRegister(event)" class="hidden space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Full Name</label>
+            <input id="reg-name" type="text" required placeholder="Dr. Priya Nair" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Staff ID</label>
+            <input id="reg-staffid" type="text" required placeholder="STF-104" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Role</label>
+            <select id="reg-role" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option>Receptionist</option>
+              <option>Doctor</option>
+              <option>Nurse</option>
+              <option>Admin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Department</label>
+            <select id="reg-dept" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option>General Medicine</option>
+              <option>Cardiology</option>
+              <option>Pediatrics</option>
+              <option>Orthopedics</option>
+              <option>Emergency</option>
+              <option>ENT</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Email</label>
+          <input id="reg-email" type="email" required placeholder="staff@careflow.org" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Password (min 6 chars)</label>
+          <input id="reg-password" type="password" minlength="6" required placeholder="••••••••" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+        </div>
+        <button id="btn-register-submit" type="submit" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white shadow-lg transition-all">
+          Create Staff Account
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: PATIENT SELF CHECK-IN ==================== -->
+  <div id="self-checkin-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-strong rounded-3xl w-full max-w-md p-6 relative animate-in max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal('self-checkin-modal')" class="absolute top-4 right-4 p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <h3 class="text-xl font-extrabold text-slate-900 dark:text-white">Patient Self Check-In</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">Generate your queue token instantly. Phone number is kept strictly private.</p>
+
+      <form id="form-self-checkin" onsubmit="handleSelfCheckIn(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Full Name *</label>
+          <input id="sc-name" type="text" required placeholder="e.g., Aarav Sharma" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Age *</label>
+            <input id="sc-age" type="number" min="0" max="120" required placeholder="34" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Phone (optional)</label>
+            <input id="sc-phone" type="tel" placeholder="9876543210" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Department</label>
+          <select id="sc-dept" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="General Medicine">General Medicine (GM)</option>
+            <option value="Cardiology">Cardiology (CD)</option>
+            <option value="Pediatrics">Pediatrics (PD)</option>
+            <option value="Orthopedics">Orthopedics (OR)</option>
+            <option value="Emergency">Emergency (EM)</option>
+            <option value="ENT">ENT (EN)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Priority Level</label>
+          <select id="sc-priority" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="normal">Normal</option>
+            <option value="priority">Senior / Priority</option>
+            <option value="emergency">Emergency</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-teal-600 to-blue-600 text-white shadow-lg">
+          Generate Queue Token
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: GENERATED TOKEN TICKET ==================== -->
+  <div id="ticket-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div id="ticket-print-area" class="glass-strong rounded-3xl w-full max-w-sm p-6 text-center space-y-4 animate-in">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+      </div>
+      <div>
+        <div class="text-xs font-bold uppercase tracking-widest text-teal-600 dark:text-teal-400">CareFlow Queue Token</div>
+        <div id="ticket-number" class="text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white my-2">GM-001</div>
+        <div id="ticket-dept" class="text-sm font-semibold text-slate-600 dark:text-slate-300">General Medicine</div>
+      </div>
+      <div class="rounded-2xl bg-slate-100/80 dark:bg-slate-800/80 p-3.5 text-sm space-y-1">
+        <div class="flex justify-between"><span class="text-slate-500">Patient:</span><span id="ticket-name" class="font-bold">--</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Priority:</span><span id="ticket-priority" class="font-bold uppercase">--</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Est. Wait:</span><span id="ticket-wait" class="font-bold text-teal-600 dark:text-teal-400">--</span></div>
+      </div>
+      <div class="flex gap-2.5 no-print pt-2">
+        <button onclick="window.print()" class="flex-1 py-2.5 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-500 text-white">Print Ticket</button>
+        <button onclick="closeModal('ticket-modal')" class="flex-1 py-2.5 rounded-xl text-sm font-semibold glass">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: STAFF ADD WALK-IN PATIENT ==================== -->
+  <div id="add-patient-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-strong rounded-3xl w-full max-w-lg p-6 relative animate-in max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal('add-patient-modal')" class="absolute top-4 right-4 p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <h3 class="text-xl font-extrabold text-slate-900 dark:text-white mb-4">Register Walk-In Patient</h3>
+      <form id="form-add-patient" onsubmit="handleStaffAddPatient(event)" class="space-y-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Full Name *</label>
+            <input id="ap-name" type="text" required class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-semibold mb-1">Age *</label>
+              <input id="ap-age" type="number" min="0" max="120" required class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:ring-2 focus:ring-teal-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">Gender</label>
+              <select id="ap-gender" class="w-full px-2 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                <option>Male</option>
+                <option>Female</option>
+                <option>Other</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Phone</label>
+            <input id="ap-phone" type="tel" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Department</label>
+            <select id="ap-dept" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+              <option value="General Medicine">General Medicine (GM)</option>
+              <option value="Cardiology">Cardiology (CD)</option>
+              <option value="Pediatrics">Pediatrics (PD)</option>
+              <option value="Orthopedics">Orthopedics (OR)</option>
+              <option value="Emergency">Emergency (EM)</option>
+              <option value="ENT">ENT (EN)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Priority</label>
+            <select id="ap-priority" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+              <option value="normal">Normal</option>
+              <option value="priority">Senior / Priority</option>
+              <option value="emergency">Emergency</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Consultation Room / Doctor</label>
+            <input id="ap-room" type="text" placeholder="Room 1" class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Notes / Symptoms</label>
+          <textarea id="ap-notes" rows="2" placeholder="Fever, cough, follow-up..." class="w-full px-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"></textarea>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-sm bg-blue-600 hover:bg-blue-500 text-white shadow-lg">
+          Add Patient to Queue
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CUSTOM CONFIRMATION ==================== -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-strong rounded-3xl w-full max-w-sm p-6 text-center space-y-4 animate-in">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+      </div>
+      <div>
+        <h4 id="confirm-title" class="text-lg font-extrabold text-slate-900 dark:text-white">Confirm Action</h4>
+        <p id="confirm-message" class="text-sm text-slate-500 dark:text-slate-400 mt-1">Are you sure?</p>
+      </div>
+      <div class="flex gap-2.5 pt-2">
+        <button onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 rounded-xl text-sm font-semibold glass">Cancel</button>
+        <button id="confirm-ok-btn" class="flex-1 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== FIREBASE & APPLICATION SCRIPT ==================== -->
+  <script type="module">
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      getDoc,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      serverTimestamp,
+      writeBatch
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /* -------------------- CONFIGURATION & STATE -------------------- */
+    const DEPARTMENTS = [
+      { name: 'General Medicine', prefix: 'GM', room: 'Room 1' },
+      { name: 'Cardiology', prefix: 'CD', room: 'Room 2' },
+      { name: 'Pediatrics', prefix: 'PD', room: 'Room 3' },
+      { name: 'Orthopedics', prefix: 'OR', room: 'Room 4' },
+      { name: 'Emergency', prefix: 'EM', room: 'ER Bay 1' },
+      { name: 'ENT', prefix: 'EN', room: 'Room 5' }
+    ];
+
+    const DEMO_PATIENTS = [
+      { id: 'd1', tokenNumber: 'EM-001', patientName: 'Rajesh Verma', age: 58, gender: 'Male', phone: '9876543210', department: 'Emergency', deptPrefix: 'EM', priority: 'emergency', status: 'serving', room: 'ER Bay 1', notes: 'Acute chest discomfort', createdAt: Date.now() - 42 * 60000 },
+      { id: 'd2', tokenNumber: 'GM-001', patientName: 'Aarav Sharma', age: 34, gender: 'Male', phone: '9811223344', department: 'General Medicine', deptPrefix: 'GM', priority: 'normal', status: 'serving', room: 'Room 1', notes: 'High fever since 2 days', createdAt: Date.now() - 35 * 60000 },
+      { id: 'd3', tokenNumber: 'CD-001', patientName: 'Meera Reddy', age: 67, gender: 'Female', phone: '9988776655', department: 'Cardiology', deptPrefix: 'CD', priority: 'priority', status: 'waiting', room: 'Room 2', notes: 'BP follow-up', createdAt: Date.now() - 30 * 60000 },
+      { id: 'd4', tokenNumber: 'PD-001', patientName: 'Kabir Patel', age: 7, gender: 'Male', phone: '9123456789', department: 'Pediatrics', deptPrefix: 'PD', priority: 'normal', status: 'waiting', room: 'Room 3', notes: 'Pediatric cough', createdAt: Date.now() - 25 * 60000 },
+      { id: 'd5', tokenNumber: 'OR-001', patientName: 'Rohan Kulkarni', age: 42, gender: 'Male', phone: '9765432109', department: 'Orthopedics', deptPrefix: 'OR', priority: 'normal', status: 'waiting', room: 'Room 4', notes: 'Right knee sprain', createdAt: Date.now() - 20 * 60000 },
+      { id: 'd6', tokenNumber: 'GM-002', patientName: 'Priya Nair', age: 29, gender: 'Female', phone: '9845012345', department: 'General Medicine', deptPrefix: 'GM', priority: 'normal', status: 'waiting', room: 'Room 1', notes: 'Routine checkup', createdAt: Date.now() - 15 * 60000 },
+      { id: 'd7', tokenNumber: 'EN-001', patientName: 'Ananya Das', age: 24, gender: 'Female', phone: '9900112233', department: 'ENT', deptPrefix: 'EN', priority: 'normal', status: 'completed', room: 'Room 5', notes: 'Sinus pain', createdAt: Date.now() - 60 * 60000 },
+      { id: 'd8', tokenNumber: 'CD-002', patientName: 'Sneha Iyer', age: 71, gender: 'Female', phone: '9880098800', department: 'Cardiology', deptPrefix: 'CD', priority: 'priority', status: 'waiting', room: 'Room 2', notes: 'ECG review', createdAt: Date.now() - 10 * 60000 },
+    ];
+
+    // Safe Firebase initialization (no duplicate apps)
+    const firebaseConfig = {
+      apiKey: "AIzaSyDNW1GhoHNWJ6OFQPIINRnM4VEMGs_83YE",
+      authDomain: "careflow-hospital-queue-1fd8c.firebaseapp.com",
+      databaseURL: "https://careflow-hospital-queue-1fd8c-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "careflow-hospital-queue-1fd8c",
+      storageBucket: "careflow-hospital-queue-1fd8c.firebasestorage.app",
+      messagingSenderId: "192018425926",
+      appId: "1:192018425926:web:c7935933438aa178b2c247",
+      measurementId: "G-KDG15BBHQ6"
+    };
+    let app = null, auth = null, db = null;
+    if (firebaseConfig) {
+      app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+    }
+
+    let patients = [];
+    let currentUser = null;
+    let currentStaffProfile = null;
+    let activeView = 'public';
+    let publicDeptFilter = 'All';
+    let demoPreviewMode = false;
+    let audioEnabled = true;
+    let deptChart = null;
+    let statusChart = null;
+    let confirmCallback = null;
+
+    /* -------------------- THEME & AUDIO -------------------- */
+    function initTheme() {
+      const saved = localStorage.getItem('careflow_theme');
+      const isDark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', isDark);
+      updateThemeIcons(isDark);
+    }
+
+    function updateThemeIcons(isDark) {
+      document.getElementById('theme-icon-sun').classList.toggle('hidden', !isDark);
+      document.getElementById('theme-icon-moon').classList.toggle('hidden', isDark);
+    }
+
+    window.toggleTheme = () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('careflow_theme', isDark ? 'dark' : 'light');
+      updateThemeIcons(isDark);
+      updateCharts();
+    };
+
+    window.toggleAudio = () => {
+      audioEnabled = !audioEnabled;
+      document.getElementById('audio-icon-on').classList.toggle('hidden', !audioEnabled);
+      document.getElementById('audio-icon-off').classList.toggle('hidden', audioEnabled);
+      showToast(audioEnabled ? 'Call chime enabled' : 'Call chime muted', 'info');
+    };
+
+    function playCallChime() {
+      if (!audioEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const now = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 gentle medical chime
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.14);
+          gain.gain.setValueAtTime(0.001, now + i * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.14 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.14);
+          osc.stop(now + i * 0.14 + 0.6);
+        });
+      } catch (e) {
+        console.warn('Audio chime unavailable:', e);
+      }
+    }
+
+    /* -------------------- UI HELPERS -------------------- */
+    window.showToast = (message, type = 'success') => {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200',
+        error: 'border-rose-500/40 bg-rose-500/15 text-rose-800 dark:text-rose-200',
+        info: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-800 dark:text-cyan-200',
+        warning: 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto glass-strong border ${colors[type] || colors.info} px-4 py-3 rounded-2xl text-sm font-semibold shadow-xl animate-in flex items-center justify-between gap-3`;
+      el.innerHTML = `<span>${message}</span><button class="opacity-60 hover:opacity-100" onclick="this.parentElement.remove()">&times;</button>`;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 4200);
+    };
+
+    window.closeModal = (id) => document.getElementById(id).classList.add('hidden');
+
+    window.openConfirm = (title, message, onConfirm) => {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    };
+
+    document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+      closeModal('confirm-modal');
+      if (typeof confirmCallback === 'function') confirmCallback();
+      confirmCallback = null;
+    });
+
+    window.togglePasswordVisibility = (id) => {
+      const inp = document.getElementById(id);
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    };
+
+    function maskName(fullName = '') {
+      const parts = fullName.trim().split(/\s+/);
+      if (parts.length <= 1) return parts[0] || 'Patient';
+      return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+    }
+
+    function getDeptInfo(deptName) {
+      return DEPARTMENTS.find(d => d.name === deptName) || DEPARTMENTS[0];
+    }
+
+    function priorityWeight(p) {
+      if (p === 'emergency') return 3;
+      if (p === 'priority') return 2;
+      return 1;
+    }
+
+    function formatTime(ts) {
+      if (!ts) return '--';
+      const date = typeof ts?.toDate === 'function' ? ts.toDate() : new Date(ts);
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function getActiveData() {
+      return demoPreviewMode ? DEMO_PATIENTS : patients;
+    }
+
+    function sortQueue(list) {
+      return [...list].sort((a, b) => {
+        const pw = priorityWeight(b.priority) - priorityWeight(a.priority);
+        if (pw !== 0) return pw;
+        const ta = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : (a.createdAt || 0);
+        const tb = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : (b.createdAt || 0);
+        return ta - tb;
+      });
+    }
+
+    function priorityBadge(p) {
+      if (p === 'emergency') return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">Emergency</span>`;
+      if (p === 'priority') return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25">Priority</span>`;
+      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300">Normal</span>`;
+    }
+
+    function statusBadge(s) {
+      if (s === 'serving') return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/25">In Consultation</span>`;
+      if (s === 'completed') return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">Completed</span>`;
+      if (s === 'noshow') return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/20 text-slate-600 dark:text-slate-400">No Show</span>`;
+      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">Waiting</span>`;
+    }
+
+    function generateNextToken(deptName) {
+      const info = getDeptInfo(deptName);
+      const existing = patients.filter(p => p.deptPrefix === info.prefix);
+      let maxNum = 0;
+      existing.forEach(p => {
+        const m = String(p.tokenNumber || '').match(/-(\d+)$/);
+        if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      });
+      return `${info.prefix}-${String(maxNum + 1).padStart(3, '0')}`;
+    }
+
+    /* -------------------- VIEW SWITCHING -------------------- */
+    window.switchView = (view) => {
+      if (view === 'staff' && !currentUser) {
+        openAuthModal('signin');
+        return;
+      }
+      activeView = view;
+      document.getElementById('view-public').classList.toggle('hidden', view !== 'public');
+      document.getElementById('view-staff').classList.toggle('hidden', view !== 'staff');
+
+      // Desktop tabs
+      const pubBtn = document.getElementById('tab-public');
+      const stfBtn = document.getElementById('tab-staff');
+      if (view === 'public') {
+        pubBtn.className = 'px-4 py-1.5 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-sm';
+        stfBtn.className = 'px-4 py-1.5 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5';
+      } else {
+        stfBtn.className = 'px-4 py-1.5 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-sm flex items-center gap-1.5';
+        pubBtn.className = 'px-4 py-1.5 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+        updateCharts();
+      }
+    };
+
+    window.toggleLobbyMode = (show) => {
+      document.getElementById('lobby-overlay').classList.toggle('hidden', !show);
+      if (show) renderLobbyMode();
+    };
+
+    window.toggleDemoPreview = (enable) => {
+      demoPreviewMode = enable;
+      document.getElementById('demo-banner').classList.toggle('hidden', !enable);
+      renderAll();
+    };
+
+    /* -------------------- AUTHENTICATION -------------------- */
+    window.openAuthModal = (tab = 'signin') => {
+      switchAuthTab(tab);
+      document.getElementById('auth-error').classList.add('hidden');
+      document.getElementById('auth-modal').classList.remove('hidden');
+    };
+
+    window.switchAuthTab = (tab) => {
+      const isSignIn = tab === 'signin';
+      document.getElementById('form-signin').classList.toggle('hidden', !isSignIn);
+      document.getElementById('form-register').classList.toggle('hidden', isSignIn);
+      document.getElementById('auth-tab-signin').className = isSignIn
+        ? 'py-2 rounded-xl text-sm font-bold bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-sm'
+        : 'py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-400';
+      document.getElementById('auth-tab-register').className = !isSignIn
+        ? 'py-2 rounded-xl text-sm font-bold bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-sm'
+        : 'py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-400';
+    };
+
+    function showAuthError(msg) {
+      const el = document.getElementById('auth-error');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    window.handleSignIn = async (e) => {
+      e.preventDefault();
+      if (!auth) return showAuthError('Firebase is not configured in this environment.');
+      const email = document.getElementById('signin-email').value.trim();
+      const password = document.getElementById('signin-password').value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+        closeModal('auth-modal');
+        showToast('Signed in successfully!');
+        switchView('staff');
+      } catch (err) {
+        showAuthError(err.message.replace('Firebase:', '').trim());
+      }
+    };
+
+    window.handleRegister = async (e) => {
+      e.preventDefault();
+      if (!auth || !db) return showAuthError('Firebase is not configured in this environment.');
+      const fullName = document.getElementById('reg-name').value.trim();
+      const staffId = document.getElementById('reg-staffid').value.trim();
+      const role = document.getElementById('reg-role').value;
+      const department = document.getElementById('reg-dept').value;
+      const email = document.getElementById('reg-email').value.trim();
+      const password = document.getElementById('reg-password').value;
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        await setDoc(doc(db, 'staff_profiles', cred.user.uid), {
+          fullName, staffId, role, department, email, createdAt: serverTimestamp()
+        });
+        closeModal('auth-modal');
+        showToast(`Welcome, ${fullName}! Staff account created.`);
+        switchView('staff');
+      } catch (err) {
+        showAuthError(err.message.replace('Firebase:', '').trim());
+      }
+    };
+
+    window.handleSignOut = async () => {
+      if (!auth) return;
+      await signOut(auth);
+      showToast('Signed out', 'info');
+      switchView('public');
+    };
+
+    if (auth) {
+      onAuthStateChanged(auth, async (user) => {
+        currentUser = user;
+        const loginBtn = document.getElementById('nav-login-btn');
+        const userMenu = document.getElementById('nav-user-menu');
+        if (user) {
+          loginBtn.classList.add('hidden');
+          userMenu.classList.remove('hidden');
+          userMenu.classList.add('flex');
+          try {
+            const snap = await getDoc(doc(db, 'staff_profiles', user.uid));
+            currentStaffProfile = snap.exists() ? snap.data() : {
+              fullName: user.email?.split('@')[0] || 'Staff',
+              staffId: 'STF-001',
+              role: 'Staff',
+              department: 'General Medicine'
+            };
+          } catch {
+            currentStaffProfile = { fullName: user.email || 'Staff', staffId: 'STF', role: 'Staff', department: 'General Medicine' };
+          }
+          const initials = currentStaffProfile.fullName.split(' ').map(s => s[0]).join('').slice(0, 2).toUpperCase();
+          document.getElementById('nav-staff-name').textContent = currentStaffProfile.fullName;
+          document.getElementById('nav-staff-role').textContent = currentStaffProfile.role;
+          document.getElementById('nav-staff-avatar').textContent = initials;
+          document.getElementById('staff-banner-name').textContent = currentStaffProfile.fullName;
+          document.getElementById('staff-banner-role').textContent = currentStaffProfile.role;
+          document.getElementById('staff-banner-id').textContent = currentStaffProfile.staffId;
+          document.getElementById('staff-banner-dept').textContent = currentStaffProfile.department;
+          document.getElementById('staff-banner-avatar').textContent = initials;
+        } else {
+          loginBtn.classList.remove('hidden');
+          userMenu.classList.add('hidden');
+          userMenu.classList.remove('flex');
+          currentStaffProfile = null;
+          if (activeView === 'staff') switchView('public');
+        }
+      });
+    }
+
+    /* -------------------- FIRESTORE REAL-TIME SYNC -------------------- */
+    if (db) {
+      onSnapshot(
+        collection(db, 'patients'),
+        (snapshot) => {
+          patients = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          document.getElementById('live-status-text').textContent = 'Live Queue';
+          renderAll();
+        },
+        (error) => {
+          console.error('Firestore listener error:', error);
+          document.getElementById('live-status-text').textContent = 'Offline / Demo';
+          showToast('Could not connect to live queue. You can preview demo mode.', 'warning');
+        }
+      );
+    } else {
+      document.getElementById('live-status-text').textContent = 'Local Mode';
+    }
+
+    /* -------------------- ACTIONS (PUBLIC & STAFF) -------------------- */
+    window.openSelfCheckInModal = () => document.getElementById('self-checkin-modal').classList.remove('hidden');
+
+    window.handleSelfCheckIn = async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('sc-name').value.trim();
+      const age = Number(document.getElementById('sc-age').value);
+      const phone = document.getElementById('sc-phone').value.trim();
+      const department = document.getElementById('sc-dept').value;
+      const priority = document.getElementById('sc-priority').value;
+      const info = getDeptInfo(department);
+      const tokenNumber = generateNextToken(department);
+      const waitingAhead = getActiveData().filter(p => p.status === 'waiting').length;
+      const estWait = Math.max(5, Math.round(((waitingAhead + 1) * 8) / Math.max(1, 3)));
+
+      if (!db) {
+        closeModal('self-checkin-modal');
+        showTicket(tokenNumber, name, department, priority, estWait);
+        return;
+      }
+
+      try {
+        await addDoc(collection(db, 'patients'), {
+          tokenNumber,
+          patientName: name,
+          age,
+          gender: 'Unspecified',
+          phone,
+          department,
+          deptPrefix: info.prefix,
+          priority,
+          status: 'waiting',
+          room: info.room,
+          notes: 'Self Check-In',
+          createdAt: serverTimestamp(),
+          calledAt: null,
+          completedAt: null,
+          createdBy: currentUser ? currentUser.uid : 'self-checkin'
+        });
+        closeModal('self-checkin-modal');
+        e.target.reset();
+        showTicket(tokenNumber, name, department, priority, estWait);
+        showToast(`Token ${tokenNumber} generated!`);
+      } catch (err) {
+        showToast('Please check in at the Staff Desk or sign in to add patients.', 'warning');
+      }
+    };
+
+    function showTicket(token, name, dept, priority, waitMin) {
+      document.getElementById('ticket-number').textContent = token;
+      document.getElementById('ticket-name').textContent = name;
+      document.getElementById('ticket-dept').textContent = dept;
+      document.getElementById('ticket-priority').textContent = priority;
+      document.getElementById('ticket-wait').textContent = `~${waitMin} mins`;
+      document.getElementById('ticket-modal').classList.remove('hidden');
+    }
+
+    window.openAddPatientModal = () => document.getElementById('add-patient-modal').classList.remove('hidden');
+
+    window.handleStaffAddPatient = async (e) => {
+      e.preventDefault();
+      if (!db || !currentUser) return;
+      const name = document.getElementById('ap-name').value.trim();
+      const department = document.getElementById('ap-dept').value;
+      const info = getDeptInfo(department);
+      const tokenNumber = generateNextToken(department);
+
+      try {
+        await addDoc(collection(db, 'patients'), {
+          tokenNumber,
+          patientName: name,
+          age: Number(document.getElementById('ap-age').value),
+          gender: document.getElementById('ap-gender').value,
+          phone: document.getElementById('ap-phone').value.trim(),
+          department,
+          deptPrefix: info.prefix,
+          priority: document.getElementById('ap-priority').value,
+          status: 'waiting',
+          room: document.getElementById('ap-room').value.trim() || info.room,
+          notes: document.getElementById('ap-notes').value.trim(),
+          createdAt: serverTimestamp(),
+          calledAt: null,
+          completedAt: null,
+          createdBy: currentUser.uid
+        });
+        closeModal('add-patient-modal');
+        e.target.reset();
+        showToast(`Added ${name} (${tokenNumber})`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    window.callNextPatient = async () => {
+      if (!db) return;
+      const deptFilter = document.getElementById('staff-filter-dept').value;
+      const waiting = sortQueue(patients.filter(p => p.status === 'waiting' && (deptFilter === 'all' || p.department === deptFilter)));
+      if (!waiting.length) return showToast('No waiting patients in queue.', 'info');
+      const next = waiting[0];
+      try {
+        await updateDoc(doc(db, 'patients', next.id), {
+          status: 'serving',
+          calledAt: serverTimestamp()
+        });
+        playCallChime();
+        showToast(`Calling ${next.tokenNumber} — ${next.patientName} to ${next.room || 'Consultation Room'}`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    window.updatePatientStatus = async (id, status, tokenNumber = '') => {
+      if (!db) return;
+      const payload = { status };
+      if (status === 'serving') payload.calledAt = serverTimestamp();
+      if (status === 'completed') payload.completedAt = serverTimestamp();
+      try {
+        await updateDoc(doc(db, 'patients', id), payload);
+        if (status === 'serving') playCallChime();
+        showToast(`${tokenNumber || 'Patient'} marked as ${status}`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    window.deletePatient = (id, tokenNumber) => {
+      openConfirm('Delete Patient?', `Remove token ${tokenNumber} permanently from the queue?`, async () => {
+        try {
+          await deleteDoc(doc(db, 'patients', id));
+          showToast(`Removed ${tokenNumber}`, 'info');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    };
+
+    window.confirmClearCompleted = () => {
+      const done = patients.filter(p => p.status === 'completed');
+      if (!done.length) return showToast('No completed patients to clear.', 'info');
+      openConfirm('Clear Completed?', `Delete ${done.length} completed patient record(s)?`, async () => {
+        try {
+          const batch = writeBatch(db);
+          done.forEach(p => batch.delete(doc(db, 'patients', p.id)));
+          await batch.commit();
+          showToast(`Cleared ${done.length} completed records.`);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    };
+
+    window.loadSamplePatients = async () => {
+      if (!db || !currentUser) return;
+      try {
+        for (const s of DEMO_PATIENTS) {
+          await addDoc(collection(db, 'patients'), {
+            tokenNumber: generateNextToken(s.department),
+            patientName: s.patientName,
+            age: s.age,
+            gender: s.gender,
+            phone: s.phone,
+            department: s.department,
+            deptPrefix: s.deptPrefix,
+            priority: s.priority,
+            status: 'waiting',
+            room: s.room,
+            notes: s.notes,
+            createdAt: serverTimestamp(),
+            calledAt: null,
+            completedAt: null,
+            createdBy: currentUser.uid
+          });
+        }
+        showToast('Loaded 8 sample patients into queue!');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    window.exportCSV = () => {
+      const rows = [
+        ['Token', 'Name', 'Age', 'Gender', 'Phone', 'Department', 'Priority', 'Status', 'Room', 'Notes']
+      ];
+      patients.forEach(p => {
+        rows.push([
+          p.tokenNumber, p.patientName, p.age, p.gender, p.phone,
+          p.department, p.priority, p.status, p.room, (p.notes || '').replace(/,/g, ';')
+        ]);
+      });
+      const csv = rows.map(r => r.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `careflow-queue-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV exported!');
+    };
+
+    /* -------------------- RENDERING -------------------- */
+    function renderAll() {
+      const data = getActiveData();
+      const waiting = data.filter(p => p.status === 'waiting');
+      const serving = data.filter(p => p.status === 'serving');
+      const completed = data.filter(p => p.status === 'completed');
+      const activeDepts = Math.max(1, new Set(data.map(p => p.department)).size);
+      const estWait = waiting.length ? Math.round((waiting.length * 8) / activeDepts) : 0;
+
+      // Hero Stats
+      document.getElementById('stat-total').textContent = data.length;
+      document.getElementById('stat-waiting').textContent = waiting.length;
+      document.getElementById('stat-serving').textContent = serving.length;
+      document.getElementById('stat-completed').textContent = completed.length;
+      document.getElementById('stat-est-wait').textContent = estWait;
+
+      // Staff Quick Stats
+      document.getElementById('staff-stat-waiting').textContent = waiting.length;
+      document.getElementById('staff-stat-serving').textContent = serving.length;
+      document.getElementById('staff-stat-completed').textContent = completed.length;
+
+      renderSpotlight(serving);
+      renderDeptPills(data);
+      renderPublicTable(data);
+      renderStaffTable();
+      renderLobbyMode();
+      updateCharts();
+    }
+
+    function renderSpotlight(serving) {
+      const box = document.getElementById('now-serving-spotlight');
+      if (!serving.length) {
+        box.innerHTML = `<div class="col-span-full py-6 text-center text-sm text-slate-500 dark:text-slate-400">No patient is currently in consultation.</div>`;
+        return;
+      }
+      box.innerHTML = serving.map(p => `
+        <div class="glass-strong rounded-2xl p-4 border-l-4 border-teal-500 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">${p.department}</div>
+            <div class="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">${p.tokenNumber}</div>
+            <div class="text-sm font-semibold text-slate-600 dark:text-slate-300">${maskName(p.patientName)}</div>
+          </div>
+          <div class="text-right">
+            <span class="px-3 py-1.5 rounded-xl bg-teal-500/15 text-teal-700 dark:text-teal-300 font-bold text-xs">${p.room || 'Room 1'}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderDeptPills(data) {
+      const container = document.getElementById('public-dept-filters');
+      const allWait = data.filter(p => p.status === 'waiting').length;
+      let html = `<button onclick="setPublicDept('All')" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${publicDeptFilter === 'All' ? 'bg-teal-600 text-white shadow-md' : 'glass text-slate-700 dark:text-slate-300'}">All Departments (${allWait})</button>`;
+      DEPARTMENTS.forEach(d => {
+        const cnt = data.filter(p => p.department === d.name && p.status === 'waiting').length;
+        const active = publicDeptFilter === d.name;
+        html += `<button onclick="setPublicDept('${d.name}')" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${active ? 'bg-teal-600 text-white shadow-md' : 'glass text-slate-700 dark:text-slate-300'}">${d.name} (${d.prefix}) &middot; ${cnt}</button>`;
+      });
+      container.innerHTML = html;
+    }
+
+    window.setPublicDept = (dept) => {
+      publicDeptFilter = dept;
+      renderAll();
+    };
+
+    function renderPublicTable(data) {
+      const tbody = document.getElementById('public-queue-body');
+      const empty = document.getElementById('public-empty-state');
+      const filtered = sortQueue(data.filter(p => publicDeptFilter === 'All' || p.department === publicDeptFilter));
+
+      if (!filtered.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      let waitIdx = 0;
+      tbody.innerHTML = filtered.map(p => {
+        const waitText = p.status === 'waiting' ? `~${++waitIdx * 8} min` : (p.status === 'serving' ? 'Now' : '--');
+        return `
+          <tr class="hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors">
+            <td class="px-5 py-3.5 font-extrabold text-slate-900 dark:text-white">${p.tokenNumber}</td>
+            <td class="px-5 py-3.5 font-semibold text-slate-700 dark:text-slate-200">${maskName(p.patientName)}</td>
+            <td class="px-5 py-3.5 text-slate-600 dark:text-slate-300">${p.department}</td>
+            <td class="px-5 py-3.5">${priorityBadge(p.priority)}</td>
+            <td class="px-5 py-3.5">${statusBadge(p.status)}</td>
+            <td class="px-5 py-3.5 text-slate-500 dark:text-slate-400 text-xs">${formatTime(p.createdAt)}</td>
+            <td class="px-5 py-3.5 text-right font-bold text-teal-600 dark:text-teal-400">${waitText}</td>
+          </tr>`;
+      }).join('');
+    }
+
+    window.renderStaffTable = () => {
+      const q = (document.getElementById('staff-search')?.value || '').toLowerCase();
+      const sf = document.getElementById('staff-filter-status')?.value || 'all';
+      const df = document.getElementById('staff-filter-dept')?.value || 'all';
+      const tbody = document.getElementById('staff-queue-body');
+      const empty = document.getElementById('staff-empty-state');
+
+      const filtered = sortQueue(patients.filter(p => {
+        const matchQ = !q || (p.tokenNumber || '').toLowerCase().includes(q) || (p.patientName || '').toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q);
+        const matchS = sf === 'all' || p.status === sf;
+        const matchD = df === 'all' || p.department === df;
+        return matchQ && matchS && matchD;
+      }));
+
+      if (!filtered.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      tbody.innerHTML = filtered.map(p => `
+        <tr class="hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors">
+          <td class="px-4 py-3 font-extrabold text-slate-900 dark:text-white">${p.tokenNumber}</td>
+          <td class="px-4 py-3">
+            <div class="font-bold text-slate-900 dark:text-white">${p.patientName}</div>
+            <div class="text-xs text-slate-500">${p.age || '--'} yrs &middot; ${p.phone || 'No phone'}</div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="font-medium">${p.department}</div>
+            <div class="text-xs text-teal-600 dark:text-teal-400 font-semibold">${p.room || '--'}</div>
+          </td>
+          <td class="px-4 py-3">${priorityBadge(p.priority)}</td>
+          <td class="px-4 py-3">${statusBadge(p.status)}</td>
+          <td class="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 max-w-[180px] truncate">${p.notes || '--'}</td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex items-center justify-end gap-1.5">
+              ${p.status !== 'serving' ? `<button onclick="updatePatientStatus('${p.id}','serving','${p.tokenNumber}')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white">Call</button>` : ''}
+              ${p.status !== 'completed' ? `<button onclick="updatePatientStatus('${p.id}','completed','${p.tokenNumber}')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">Done</button>` : ''}
+              ${p.status !== 'waiting' ? `<button onclick="updatePatientStatus('${p.id}','waiting','${p.tokenNumber}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-700 dark:text-amber-300">Recall</button>` : ''}
+              <button onclick="updatePatientStatus('${p.id}','noshow','${p.tokenNumber}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-500/15 text-slate-600 dark:text-slate-300" title="No Show">NS</button>
+              <button onclick="deletePatient('${p.id}','${p.tokenNumber}')" class="p-1 rounded-lg text-rose-500 hover:bg-rose-500/15" title="Delete">&times;</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    };
+
+    function renderLobbyMode() {
+      const data = getActiveData();
+      const serving = data.filter(p => p.status === 'serving');
+      const waiting = sortQueue(data.filter(p => p.status === 'waiting'));
+      document.getElementById('lobby-total-waiting').textContent = waiting.length;
+
+      document.getElementById('lobby-serving-cards').innerHTML = serving.length
+        ? serving.map(p => `
+          <div class="bg-slate-900 border-2 border-teal-500/60 rounded-3xl p-7 shadow-2xl">
+            <div class="text-sm font-bold uppercase tracking-widest text-teal-400">${p.department}</div>
+            <div class="text-6xl font-extrabold text-white my-3 tracking-tight">${p.tokenNumber}</div>
+            <div class="flex items-center justify-between text-slate-300 font-semibold">
+              <span>${maskName(p.patientName)}</span>
+              <span class="px-4 py-1.5 rounded-2xl bg-teal-500/20 text-teal-300 font-bold">${p.room || 'Room 1'}</span>
+            </div>
+          </div>`).join('')
+        : `<div class="col-span-full py-12 text-center text-slate-500 text-lg">Waiting for next patient call...</div>`;
+
+      document.getElementById('lobby-upcoming-list').innerHTML = waiting.slice(0, 5).map(p => `
+        <div class="flex items-center justify-between p-4 rounded-2xl bg-slate-800/80 border border-slate-700/60">
+          <div>
+            <div class="text-2xl font-extrabold text-white">${p.tokenNumber}</div>
+            <div class="text-xs text-slate-400">${p.department}</div>
+          </div>
+          ${priorityBadge(p.priority)}
+        </div>`).join('') || `<div class="text-sm text-slate-500">No upcoming patients.</div>`;
+    }
+
+    function updateCharts() {
+      if (typeof Chart === 'undefined' || activeView !== 'staff') return;
+      const isDark = document.documentElement.classList.contains('dark');
+      const textColor = isDark ? '#cbd5e1' : '#334155';
+
+      const deptCounts = DEPARTMENTS.map(d => patients.filter(p => p.department === d.name).length);
+      if (deptChart) deptChart.destroy();
+      deptChart = new Chart(document.getElementById('deptChart'), {
+        type: 'bar',
+        data: {
+          labels: DEPARTMENTS.map(d => d.prefix),
+          datasets: [{
+            label: 'Patients',
+            data: deptCounts,
+            backgroundColor: ['#0d9488', '#06b6d4', '#2563eb', '#8b5cf6', '#f43f5e', '#f59e0b'],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: textColor }, grid: { display: false } },
+            y: { ticks: { color: textColor, stepSize: 1 }, beginAtZero: true }
+          }
+        }
+      });
+
+      const statusCounts = [
+        patients.filter(p => p.status === 'waiting').length,
+        patients.filter(p => p.status === 'serving').length,
+        patients.filter(p => p.status === 'completed').length,
+        patients.filter(p => p.status === 'noshow').length
+      ];
+      if (statusChart) statusChart.destroy();
+      statusChart = new Chart(document.getElementById('statusChart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Waiting', 'In Consultation', 'Completed', 'No Show'],
+          datasets: [{
+            data: statusCounts,
+            backgroundColor: ['#f59e0b', '#0d9488', '#10b981', '#64748b'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: textColor } } }
+        }
+      });
+    }
+
+    // Live Lobby Clock
+    setInterval(() => {
+      const now = new Date();
+      document.getElementById('lobby-clock').textContent = now.toLocaleTimeString([], { hour12: false });
+      document.getElementById('lobby-date').textContent = now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    }, 1000);
+
+    initTheme();
+    renderAll();
+  </script>
+</body>
+</html>
